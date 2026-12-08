@@ -1,0 +1,9 @@
+[Unit]
+Description=JudgeRigid PostgreSQL backup and restore check
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/judgerigid/backup.env
+ExecStart=/bin/bash -ec 'mountpoint -q "$2"; cd "$1"; exec ./scripts/postgres-backup cycle "$2"' -- ${JUDGE_ROOT} ${JUDGE_BACKUP_DIR}

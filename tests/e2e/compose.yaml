@@ -1,0 +1,71 @@
+x-ci-worker: &ci-worker
+  privileged: true
+  cgroup: private
+  user: "0"
+  entrypoint: [/ci/worker-entrypoint]
+  volumes:
+    - ./tests/e2e/worker-entrypoint:/ci/worker-entrypoint:ro
+
+services:
+  api:
+    volumes:
+      - ${JUDGE_E2E_CERTS:?}:/fixture:ro
+    environment:
+      BREVO_API_KEY: judge-fixture
+      BREVO_SENDER_EMAIL: noreply@example.test
+      JUDGE_EMAIL_CODE_SECRET: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      SSL_CERT_FILE: /fixture/ca.pem
+  mail-fixture:
+    image: node:24-alpine
+    command: [node, /ci/mail.mjs]
+    volumes:
+      - ./tests/e2e/mail.mjs:/ci/mail.mjs:ro
+      - ${JUDGE_E2E_CERTS:?}:/tls:ro
+    ports:
+      - "127.0.0.1:${JUDGE_E2E_MAIL_PORT:?}:8080"
+    networks:
+      default:
+        aliases: [api.brevo.com]
+  worker:
+    <<: *ci-worker
+    restart: on-failure
+    image: ${JUDGE_WORKER_IMAGE:?}
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+      target: worker
+    command: [/opt/judgerigid/worker]
+    environment:
+      DATABASE_URL: postgresql://judge_worker@postgres:5432/judgerigid?sslmode=disable
+      PGPASSWORD: ${JUDGE_WORKER_DB_PASSWORD:?}
+      KAFKA_BROKERS: kafka:9092
+      KAFKA_SUBMISSIONS_TOPIC: judge.submissions
+      JUDGE_WORKSPACE: /tmp/judge-work
+      JUDGE_CGROUP_ROOT: /sys/fs/cgroup
+      JUDGE_WORKER_SLOTS: ${JUDGE_WORKER_SLOTS:-1}
+    depends_on:
+      db-roles:
+        condition: service_completed_successfully
+      kafka-init:
+        condition: service_completed_successfully
+  go-tests:
+    <<: *ci-worker
+    profiles: [checks]
+    image: ${JUDGE_WORKER_IMAGE:?}-test
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+      target: test
+    working_dir: /src
+    command: [go, test, -count=1, -p=1, ./...]
+    volumes:
+      - ./tests/e2e/worker-entrypoint:/ci/worker-entrypoint:ro
+      - .:/src:ro
+    environment:
+      GOCACHE: /tmp/judge-go-cache
+      JUDGE_TEST_DATABASE_URL: postgresql://judge_admin:${JUDGE_DB_PASSWORD:?}@postgres:5432/judgerigid?sslmode=disable
+      JUDGE_TEST_KAFKA_BROKERS: kafka:9092
+      JUDGE_TEST_REDIS_URL: redis://redis:6379/0
+      JUDGE_TEST_CGROUP_ROOT: /sys/fs/cgroup
+      JUDGE_TEST_NSJAIL: /opt/judgerigid/nsjail
+    networks: [default, rate_limits]

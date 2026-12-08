@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{if .Reset}}Восстановление пароля JudgeRigid{{else}}Код подтверждения для JudgeRigid{{end}}</title>
+  <style>
+    @media (max-width: 480px) {
+      .outer { padding: 13px 10px !important; }
+      .inset { padding: 25px 19px !important; }
+      .heading { font-size: 28px !important; }
+      .body-copy { font-size: 15px !important; }
+      .code { font-size: 36px !important; }
+    }
+  </style>
+</head>
+<body style="margin:0;padding:0;background-color:#eae4d8;color:#243c56;font-family:Arial,sans-serif;">
+  <div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;mso-hide:all;">{{if .Reset}}Введите код, чтобы восстановить пароль JudgeRigid.{{else}}Введите шестизначный код, чтобы подтвердить почту в JudgeRigid.{{end}}</div>
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#eae4d8" style="width:100%;background-color:#eae4d8;background-image:linear-gradient(135deg,#f4ecdf,#e3e7e8);">
+    <tr>
+      <td class="outer" align="center" style="padding:30px 14px;">
+        <!--[if mso]><table role="presentation" width="580" cellspacing="0" cellpadding="0" border="0"><tr><td><![endif]-->
+        <table class="card" role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#fbf6eb" style="width:100%;max-width:580px;background-color:#fbf6eb;background-image:linear-gradient(148deg,#fffaf0,#f8f3e7 50%,#fffaf0);border:1px solid #fffdf8;border-radius:25px;border-collapse:separate;box-shadow:0 12px 30px #27384b1c,0 0 0 1px #cbc6bd;">
+          <tr>
+            <td class="inset" align="center" style="padding:29px 35px 26px;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td width="29%" valign="middle" aria-hidden="true"><div style="height:1px;background-color:#b2bdc7;background-image:linear-gradient(90deg,#f9f4e9,#6b879f,#f9f4e9);font-size:0;line-height:0;">&nbsp;</div></td>
+                  <td width="42%" align="center" style="padding:0 8px;color:#1c3853;font:bold 25px Georgia,'Times New Roman',serif;letter-spacing:-.5px;white-space:nowrap;">JudgeRigid</td>
+                  <td width="29%" valign="middle" aria-hidden="true"><div style="height:1px;background-color:#b2bdc7;background-image:linear-gradient(90deg,#f9f4e9,#6b879f,#f9f4e9);font-size:0;line-height:0;">&nbsp;</div></td>
+                </tr>
+              </table>
+              <h1 class="heading" style="margin:24px 0 13px;color:#1c3853;font:bold 37px/1.1 Georgia,'Times New Roman',serif;letter-spacing:-.8px;">{{if .Reset}}Восстановление<br>пароля{{else}}Код подтверждения<br>для JudgeRigid{{end}}</h1>
+              <p class="body-copy" style="max-width:360px;margin:0 auto 23px;color:#38536f;font-size:16px;line-height:1.55;">{{if .Reset}}Введите код во вкладке, где начали восстановление пароля.{{else}}Введите этот код во вкладке, где начали регистрацию в JudgeRigid.{{end}}</p>
+              <table role="presentation" class="code-card" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#e4edfb" style="width:100%;max-width:352px;background-color:#e4edfb;background-image:linear-gradient(150deg,#e8f0ff,#dce7fa);border:1px solid #a9bce1;border-radius:17px;box-shadow:inset 0 0 0 2px #f5f8ff,0 5px 10px #304a6d16;">
+                <tr>
+                  <td align="center" style="padding:14px 8px 16px;">
+                    <p class="code" aria-label="{{.Code}}" style="margin:0;color:#173e68;font:bold 49px/1.08 'Times New Roman',Georgia,serif;font-variant-numeric:lining-nums tabular-nums;letter-spacing:.06em;white-space:nowrap;"><span style="padding-right:.24em;">{{.First}}</span><span>{{.Last}}</span></p>
+                  </td>
+                </tr>
+              </table>
+              <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:16px auto 0;">
+                <tr>
+                  <td bgcolor="#f2eee7" style="padding:5px 13px;color:#3f6291;background-color:#f2eee7;border:1px solid #dcdfe5;border-radius:20px;font:14px/1.4 Arial,sans-serif;">Код действует до 10 минут</td>
+                </tr>
+              </table>
+              {{if .Site}}
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:352px;margin:19px auto 0;">
+                <tr>
+                  <td align="center" bgcolor="#2864d0" style="background-color:#2864d0;background-image:linear-gradient(180deg,#3774d9,#255ebf);border-radius:12px;">
+                    <a href="{{.Site}}" style="display:block;padding:12px 8px;color:#fff;font:bold 20px/1.35 Georgia,'Times New Roman',serif;text-decoration:none;">Открыть JudgeRigid</a>
+                  </td>
+                </tr>
+              </table>
+              {{end}}
+              <p style="margin:21px 0 0;padding-top:13px;border-top:1px solid #d7d9d9;color:#52647b;font:italic 13px/1.5 Arial,sans-serif;">{{if .Reset}}Если вы не запрашивали новый пароль, проигнорируйте письмо.{{else}}Если вы не регистрировались, проигнорируйте письмо.{{end}}</p>
+            </td>
+          </tr>
+        </table>
+        <!--[if mso]></td></tr></table><![endif]-->
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

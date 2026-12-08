@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+[[ ${COMPOSE_PROJECT_NAME:-} =~ ^judgecheck[0-9]+$ ]]
+id=$(cat "$2")
+[[ $id =~ ^[0-9a-f-]{36}$ ]]
+name=restore_check_pipeline
+topic="restore.${COMPOSE_PROJECT_NAME}.submissions"
+relay="${COMPOSE_PROJECT_NAME}-restore-relay"
+worker="${COMPOSE_PROJECT_NAME}-restore-worker"
+started=$(date +%s)
+sql() { docker compose exec -T postgres psql -X -qAt -U judge_admin -d "$name" -v ON_ERROR_STOP=1 -c "$1"; }
+
+docker compose exec -T postgres createdb -U judge_admin -T template0 "$name"
+cleanup() {
+  local status=$?
+  if (( status != 0 )); then
+    docker logs --tail 30 "$relay" >&2 || true
+    docker logs --tail 30 "$worker" >&2 || true
+  fi
+  docker rm -f "$relay" "$worker" >/dev/null 2>&1 || true
+  docker compose exec -T postgres dropdb -U judge_admin "$name" || true
+}
+trap cleanup EXIT
+
+docker compose exec -T postgres pg_restore -U judge_admin --single-transaction -d "$name" < "$1"
+docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 \
+  --create --topic "$topic" --partitions 2 --replication-factor 1
+docker compose run --detach --no-deps --name "$relay" \
+  -e "DATABASE_URL=postgresql://judge_relay@postgres:5432/$name?sslmode=disable" -e "KAFKA_SUBMISSIONS_TOPIC=$topic" relay
+docker compose run --detach --no-deps --name "$worker" \
+  -e "DATABASE_URL=postgresql://judge_worker@postgres:5432/$name?sslmode=disable" -e "KAFKA_SUBMISSIONS_TOPIC=$topic" worker
+
+for ((tries=0; tries<100; tries++)); do
+  outcome=$(sql "select coalesce(verdict, status) from submissions where id='$id'")
+  if [[ $outcome = accepted ]]; then
+    [[ $(sql "select count(*) from submission_attempts where submission_id='$id'") = 1 ]]
+    printf 'Restored PostgreSQL plus empty Kafka topic produced one accepted attempt in %s seconds\n' "$(( $(date +%s) - started ))"
+    exit 0
+  fi
+  [[ $outcome = queued || $outcome = running ]]
+  sleep 1
+done
+echo 'The restored submission never received a verdict.' >&2
+exit 1

@@ -1,0 +1,29 @@
+[Unit]
+Description=JudgeRigid worker %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=judgerigid
+Group=judgerigid
+EnvironmentFile=/etc/judgerigid/worker-%i.env
+Environment=JUDGE_NSJAIL_PATH=/opt/judgerigid/nsjail
+Environment=JUDGE_CHECKER_PATH=/opt/judgerigid/alic_iotest_v1
+Environment=JUDGE_COMPILE_PROFILE=/opt/judgerigid/cpp_compile.cfg
+# NsJail executes the submission from this directory. /run can be mounted noexec.
+Environment=JUDGE_WORKSPACE=/var/cache/judgerigid-worker-%i
+CacheDirectory=judgerigid-worker-%i
+CacheDirectoryMode=0700
+ExecStartPre=/usr/bin/find /var/cache/judgerigid-worker-%i -mindepth 1 -maxdepth 1 -type d -name submission-* -exec /usr/bin/rm -rf -- {} +
+ExecStart=/opt/judgerigid/worker
+Delegate=cpu memory pids
+DelegateSubgroup=supervisor
+KillMode=control-group
+TimeoutStopSec=15s
+Restart=on-failure
+RestartSec=2s
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

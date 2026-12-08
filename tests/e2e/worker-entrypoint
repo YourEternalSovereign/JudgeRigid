@@ -1,0 +1,11 @@
+#!/bin/sh
+# Bootstrap a private cgroup tree inside a disposable CI container.
+set -eu
+root=/sys/fs/cgroup
+test "$(cat /proc/self/cgroup)" = '0::/'
+mkdir -p "$root/supervisor"
+echo "$$" > "$root/supervisor/cgroup.procs"
+echo '+cpu +memory +pids' > "$root/cgroup.subtree_control"
+chown 65532:65532 "$root" "$root/cgroup.procs" "$root/cgroup.subtree_control" "$root/supervisor/cgroup.procs"
+install -d -o 65532 -g 65532 -m 0700 /tmp/judge-work /tmp/judge-go-cache
+exec setpriv --reuid=65532 --regid=65532 --clear-groups "$@"

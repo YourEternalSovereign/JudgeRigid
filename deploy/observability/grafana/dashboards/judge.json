@@ -1,0 +1,229 @@
+{
+  "uid": "judge-overview",
+  "title": "JudgeRigid · Проверка решений",
+  "schemaVersion": 39,
+  "refresh": "10s",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "version": 1,
+  "panels": [
+    {
+      "id": 1,
+      "title": "Посылки по этапам",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "judge-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "judge-prometheus"
+          },
+          "expr": "judgerigid_queue_length",
+          "legendFormat": "ожидание"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "judge-prometheus"
+          },
+          "expr": "judgerigid_active_submissions",
+          "legendFormat": "{{phase}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Возраст старейшей посылки в очереди",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "judge-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "judge-prometheus"
+          },
+          "expr": "judgerigid_queue_oldest_seconds",
+          "legendFormat": "возраст"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Доступность воркеров",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "judge-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "judge-prometheus"
+          },
+          "expr": "judgerigid_workers_available",
+          "legendFormat": "воркеры"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Длительность этапов · P95 за 15 мин",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "judge-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "judge-prometheus"
+          },
+          "expr": "judgerigid_phase_p95_seconds",
+          "legendFormat": "{{phase}}"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Ошибки инфраструктуры за 15 мин",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "judge-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "judge-prometheus"
+          },
+          "expr": "judgerigid_infrastructure_errors_15m",
+          "legendFormat": "ошибки"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Начатые попытки за минуту и состояние алерта",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "judge-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "judge-prometheus"
+          },
+          "expr": "judgerigid_attempts_started_1m",
+          "legendFormat": "попытки"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "judge-prometheus"
+          },
+          "expr": "ALERTS{alertname=\"JudgeQueueStalled\",alertstate=\"firing\"}",
+          "legendFormat": "алерт"
+        }
+      ]
+    }
+  ]
+}

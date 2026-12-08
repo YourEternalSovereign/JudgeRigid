@@ -1,0 +1,43 @@
+FROM golang:1.27 AS go-build
+WORKDIR /src
+ENV CGO_ENABLED=0
+COPY go.mod go.sum ./
+COPY backend ./backend
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    go build -trimpath -o /out/worker ./backend/cmd/worker
+
+FROM debian:trixie-slim AS tools
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    bison ca-certificates flex g++ git libnl-route-3-dev libprotobuf-dev make pkg-config protobuf-compiler \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+RUN git clone --depth 1 --branch 3.6 --recurse-submodules --shallow-submodules https://github.com/google/nsjail nsjail \
+    && make -C nsjail -j4
+COPY backend/checkers/alic_iotest_v1/main.cpp ./
+RUN g++ -std=c++23 -O2 -static -o alic_iotest_v1 main.cpp
+
+FROM debian:trixie-slim AS runtime
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates g++ libc6-dev libnl-route-3-200 libprotobuf32t64 \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=go-build /out/worker /opt/judgerigid/worker
+COPY --from=tools /src/nsjail/nsjail /opt/judgerigid/nsjail
+COPY --from=tools /src/alic_iotest_v1 /opt/judgerigid/alic_iotest_v1
+COPY backend/internal/sandbox/profiles/cpp_compile.cfg /opt/judgerigid/cpp_compile.cfg
+ENV JUDGE_NSJAIL_PATH=/opt/judgerigid/nsjail \
+    JUDGE_CHECKER_PATH=/opt/judgerigid/alic_iotest_v1 \
+    JUDGE_COMPILE_PROFILE=/opt/judgerigid/cpp_compile.cfg
+USER 65532:65532
+ENTRYPOINT ["/opt/judgerigid/worker"]
+
+FROM go-build AS test-modules
+RUN --mount=type=cache,target=/go/pkg/mod go list -deps ./backend/... >/dev/null \
+    && cp -a /go/pkg/mod /test-modules
+
+FROM runtime AS test
+USER 0
+COPY --from=go-build /usr/local/go /usr/local/go
+COPY --from=test-modules --chown=65532:65532 /test-modules /opt/judge-test-modules
+ENV PATH=/usr/local/go/bin:$PATH GOMODCACHE=/opt/judge-test-modules
+
+FROM runtime AS worker

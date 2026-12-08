@@ -1,0 +1,1930 @@
+openapi: 3.1.0
+info:
+  title: JudgeRigid API
+  version: 0.1.0
+paths:
+
+  /health/ready:
+    get:
+      operationId: checkReadiness
+      summary: Check API readiness
+      responses:
+        "204":
+          description: PostgreSQL and Redis are reachable.
+        "503":
+          description: PostgreSQL or Redis is unavailable.
+
+  /topics:
+    get:
+      operationId: listTopics
+      summary: List catalog topics
+      responses:
+        "200":
+          description: Topics in catalog order.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Topic"
+              examples:
+                alicCatalog:
+                  summary: Topics from the Alic catalog
+                  value:
+                    - slug: cond
+                      title: Программирование условий
+                      description: ""
+                    - slug: loop
+                      title: Циклические задачи
+                      description: ""
+                    - slug: arr
+                      title: Использование массивов
+                      description: ""
+                emptyCatalog:
+                  summary: Catalog without topics
+                  value: []
+        "500":
+          description: Failed to read the topic list.
+          content:
+            text/plain:
+              schema:
+                type: string
+
+  /topics/{slug}/tasks:
+    get:
+      operationId: listTopicTasks
+      summary: List published tasks in a topic
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          description: The topic slug.
+          schema:
+            type: string
+          example: cond
+      responses:
+        "200":
+          description: Published tasks in catalog order. An empty topic returns an empty array.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TaskSummary"
+        "404":
+          description: Topic not found.
+          content:
+            text/plain:
+              schema:
+                type: string
+        "500":
+          description: Failed to read the topic's tasks.
+          content:
+            text/plain:
+              schema:
+                type: string
+
+  /tasks/{slug}:
+    get:
+      operationId: getTask
+      summary: Get the published version of a task
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          description: The task slug.
+          schema:
+            type: string
+          example: cond-1
+      responses:
+        "200":
+          description: The task statement, execution limits, and public examples.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskDetails"
+        "404":
+          description: No published task is available for this slug.
+          content:
+            text/plain:
+              schema:
+                type: string
+        "500":
+          description: Failed to read the task.
+          content:
+            text/plain:
+              schema:
+                type: string
+
+  /accounts:
+    post:
+      operationId: registerAccount
+      summary: Start email verification for a student account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, email, password, course, group_id]
+              properties:
+                username:
+                  type: string
+                  pattern: '^[A-Za-z][A-Za-z0-9_]{2,31}$'
+                  description: Display name. Multiple students can use the same name.
+                course:
+                  type: integer
+                  minimum: 1
+                  maximum: 6
+                group_id:
+                  type: integer
+                  format: int64
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  description: 12 to 72 UTF-8 bytes.
+      responses:
+        "202":
+          description: Verification started. The account is created after the code is confirmed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PendingRegistration'
+        "400":
+          description: Invalid registration request.
+        "409":
+          description: Email already registered.
+        "415":
+          description: Expected application/json.
+        "429":
+          description: Authentication is temporarily rate-limited.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+        "503":
+          description: Registration or its request limiter is unavailable.
+        "500":
+          description: Failed to register account.
+
+  /accounts/verification:
+    post:
+      operationId: verifyRegistrationEmail
+      summary: Confirm the code, create the account, and start a session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, code]
+              properties:
+                id:
+                  type: string
+                code:
+                  type: string
+                  pattern: '^[0-9]{6}$'
+      responses:
+        "201":
+          description: Email confirmed and account created.
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        "400":
+          description: Invalid request.
+        "409":
+          description: Email already registered.
+        "410":
+          description: Registration has expired or was consumed.
+        "415":
+          description: Expected application/json.
+        "422":
+          description: Code incorrect, expired, or attempt limit exhausted.
+        "429":
+          description: Too many attempts.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+        "503":
+          description: Registration or its request limiter is unavailable.
+        "500":
+          description: Verification failed.
+
+  /accounts/verification/resend:
+    post:
+      operationId: resendRegistrationEmail
+      summary: Issue a fresh email verification code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id:
+                  type: string
+      responses:
+        "202":
+          description: A new code was issued. See email_sent for the result from the mail provider.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PendingRegistration'
+        "400":
+          description: Invalid request.
+        "410":
+          description: Registration has expired or was consumed.
+        "415":
+          description: Expected application/json.
+        "429":
+          description: Resend cooldown or request limit.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+        "503":
+          description: Registration or its request limiter is unavailable.
+        "500":
+          description: Failed to issue a new code.
+
+  /sessions:
+    delete:
+      operationId: logoutEverywhere
+      summary: Revoke all active sessions for the current user
+      security:
+        - cookieSession: []
+        - bearerSession: []
+      responses:
+        "204":
+          description: Active sessions revoked.
+        "401":
+          description: Active session required.
+    post:
+      operationId: login
+      summary: Start a 24-hour session using a secure HttpOnly cookie
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+      responses:
+        "201":
+          description: Session created. The opaque credential is sent only as a Secure, HttpOnly, SameSite Strict cookie.
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        "400":
+          description: Invalid login request.
+        "401":
+          description: Invalid credentials.
+        "415":
+          description: Expected application/json.
+        "429":
+          description: Authentication is temporarily rate-limited.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+        "503":
+          description: Redis is unavailable.
+        "500":
+          description: Failed to issue session.
+
+  /sessions/current:
+    get:
+      operationId: getSession
+      summary: Read the current session profile and expiration
+      security:
+        - cookieSession: []
+        - bearerSession: []
+      responses:
+        "200":
+          description: Active session details.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        "401":
+          description: Active session required.
+    delete:
+      operationId: logout
+      summary: Revoke the current session and clear the cookie
+      security:
+        - cookieSession: []
+        - bearerSession: []
+      responses:
+        "204":
+          description: Session revoked.
+        "401":
+          description: Session credential required.
+        "500":
+          description: Failed to revoke session.
+
+  /submissions:
+    get:
+      operationId: listSubmissions
+      summary: List up to 50 submissions owned by the current user
+      security:
+        - cookieSession: []
+        - bearerSession: []
+      parameters:
+        - name: before
+          in: query
+          description: Use the last submission ID from the preceding page.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Submission history, newest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SubmissionStatus'
+        "400":
+          description: Invalid pagination cursor.
+        "401":
+          description: Active session required.
+        "500":
+          description: Failed to read history.
+    post:
+      operationId: createSubmission
+      summary: Queue a C++ program for the published version of a task
+      description: |
+        A retry with the same user, key and input returns the original receipt for 24 hours.
+        Different keys reuse a queued or running submission for the same user, exact source,
+        task version and execution profile.
+      security:
+        - cookieSession: []
+        - bearerSession: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: '^[^\s,]+$'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [task_slug, source_code]
+              properties:
+                task_slug:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
+                source_code:
+                  type: string
+                  minLength: 1
+                  description: C++ source code, up to 256 KiB in UTF-8.
+      responses:
+        "202":
+          description: A durable submission receipt.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, task_version_id]
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  task_version_id:
+                    type: integer
+                    format: int64
+        "400":
+          description: Invalid body or idempotency key.
+        "401":
+          description: Active session required.
+        "404":
+          description: No published program task with automated tests is available for this slug.
+        "409":
+          description: Idempotency key reused for a different request.
+        "413":
+          description: Request body or source code exceeds the size limit.
+        "415":
+          description: Request content type must be application/json.
+        "429":
+          description: The user's submission rate limit was exceeded.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+        "500":
+          description: Failed to create submission.
+        "503":
+          description: Redis or the submission execution profile is unavailable.
+
+  /submissions/latest/{slug}:
+    get:
+      operationId: getLatestTaskSubmission
+      summary: Read the current user's most recent submission for this task slug
+      security:
+        - cookieSession: []
+        - bearerSession: []
+      parameters:
+        - $ref: '#/components/parameters/BookmarkTaskSlug'
+      responses:
+        "200":
+          description: The most recent submission for this task.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionResult'
+        "401":
+          description: Active session required.
+        "404":
+          description: This user has no submission for the task.
+
+  /bookmarks:
+    get:
+      operationId: listBookmarks
+      security:
+        - cookieSession: []
+        - bearerSession: []
+      responses:
+        "200":
+          description: The current user's bookmarks, newest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Bookmark'
+        "401":
+          description: Active session required.
+
+  /bookmarks/{slug}:
+    parameters:
+      - $ref: '#/components/parameters/BookmarkTaskSlug'
+    put:
+      operationId: addBookmark
+      security:
+        - cookieSession: []
+        - bearerSession: []
+      responses:
+        "204":
+          description: Task is bookmarked.
+        "401":
+          description: Active session required.
+        "404":
+          description: Published task not found.
+    delete:
+      operationId: deleteBookmark
+      security:
+        - cookieSession: []
+        - bearerSession: []
+      responses:
+        "204":
+          description: Task is absent from bookmarks.
+        "401":
+          description: Active session required.
+
+  /submissions/{id}:
+    parameters:
+      - $ref: '#/components/parameters/SubmissionID'
+    get:
+      operationId: getSubmission
+      summary: Read the current status, verdict and visible test results
+      security:
+        - cookieSession: []
+        - bearerSession: []
+      responses:
+        "200":
+          description: The submission owned by the current user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionResult'
+        "400":
+          description: Invalid submission UUID.
+        "401":
+          description: Active session required.
+        "404":
+          description: No submission with this ID for the current user.
+        "500":
+          description: Failed to read submission.
+
+  /submissions/{id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/SubmissionID'
+    post:
+      operationId: cancelSubmission
+      summary: Cancel an owned queued or running submission
+      security:
+        - cookieSession: []
+        - bearerSession: []
+      responses:
+        "204":
+          description: Submission is cancelled. The request is idempotent.
+        "400":
+          description: Invalid submission UUID.
+        "401":
+          description: Active session required.
+        "404":
+          description: No submission with this ID for the current user.
+        "409":
+          description: The submission has already finished or failed.
+        "500":
+          description: Failed to cancel submission.
+
+  /metrics:
+    get:
+      operationId: getMetrics
+      summary: Read operational metrics
+      responses:
+        '200':
+          description: Prometheus exposition format.
+          content:
+            text/plain:
+              schema:
+                type: string
+        '503':
+          description: Service is temporarily unavailable.
+
+  /groups:
+    get:
+      operationId: listAcademicGroups
+      summary: List academic groups for registration
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  "$ref": "#/components/schemas/AcademicGroup"
+        '503':
+          description: Service is temporarily unavailable.
+
+  /profile:
+    get:
+      operationId: getProfile
+      summary: Read the current student profile
+      security:
+      - cookieSession: []
+      - bearerSession: []
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Profile"
+        '401':
+          description: An active session is required.
+        '503':
+          description: Service is temporarily unavailable.
+    put:
+      operationId: updateProfile
+      summary: Update the profile biography
+      security:
+      - cookieSession: []
+      - bearerSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - bio
+              properties:
+                bio:
+                  type: string
+                  maxLength: 300
+      responses:
+        '204':
+          description: Change saved.
+        '400':
+          description: Invalid request.
+        '401':
+          description: An active session is required.
+        '503':
+          description: Service is temporarily unavailable.
+
+  /profile/avatar:
+    get:
+      operationId: getProfileAvatar
+      summary: Read the profile avatar
+      security:
+      - cookieSession: []
+      - bearerSession: []
+      responses:
+        '200':
+          description: JPEG image.
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: An active session is required.
+        '404':
+          description: Record not found.
+        '503':
+          description: Service is temporarily unavailable.
+    put:
+      operationId: replaceProfileAvatar
+      summary: Upload the profile avatar
+      security:
+      - cookieSession: []
+      - bearerSession: []
+      requestBody:
+        required: true
+        description: Raw JPEG or PNG, up to 2 MiB and 4 million pixels, with each dimension
+          at most 2400.
+        content:
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+          image/png:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '204':
+          description: Change saved.
+        '400':
+          description: Invalid request.
+        '401':
+          description: An active session is required.
+        '413':
+          description: Image too large.
+        '503':
+          description: Service is temporarily unavailable.
+    delete:
+      operationId: deleteProfileAvatar
+      summary: Remove the profile avatar
+      security:
+      - cookieSession: []
+      - bearerSession: []
+      responses:
+        '204':
+          description: Change saved.
+        '401':
+          description: An active session is required.
+        '503':
+          description: Service is temporarily unavailable.
+
+  /profile/cover:
+    get:
+      operationId: getProfileCover
+      summary: Read the profile cover
+      security:
+      - cookieSession: []
+      - bearerSession: []
+      responses:
+        '200':
+          description: JPEG image.
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: An active session is required.
+        '404':
+          description: Record not found.
+        '503':
+          description: Service is temporarily unavailable.
+    put:
+      operationId: replaceProfileCover
+      summary: Upload the profile cover
+      security:
+      - cookieSession: []
+      - bearerSession: []
+      requestBody:
+        required: true
+        description: Raw JPEG or PNG, up to 2 MiB and 4 million pixels, with each dimension
+          at most 2400.
+        content:
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+          image/png:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '204':
+          description: Change saved.
+        '400':
+          description: Invalid request.
+        '401':
+          description: An active session is required.
+        '413':
+          description: Image too large.
+        '503':
+          description: Service is temporarily unavailable.
+    delete:
+      operationId: deleteProfileCover
+      summary: Remove the profile cover
+      security:
+      - cookieSession: []
+      - bearerSession: []
+      responses:
+        '204':
+          description: Change saved.
+        '401':
+          description: An active session is required.
+        '503':
+          description: Service is temporarily unavailable.
+
+  /accounts/password-reset:
+    post:
+      operationId: startPasswordReset
+      summary: Request a password reset code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - email
+              properties:
+                email:
+                  type: string
+                  format: email
+      responses:
+        '202':
+          description: Returns an opaque challenge for any valid email. Only eligible accounts
+            receive a code.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/PasswordResetReceipt"
+        '400':
+          description: Invalid request.
+        '415':
+          description: Expected application/json.
+        '429':
+          description: The request is temporarily rate-limited.
+        '503':
+          description: Service is temporarily unavailable.
+
+  /accounts/password-reset/complete:
+    post:
+      operationId: completePasswordReset
+      summary: Set a new password and revoke all sessions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - id
+              - code
+              - password
+              properties:
+                id:
+                  type: string
+                code:
+                  type: string
+                  pattern: "^[0-9]{6}$"
+                  writeOnly: true
+                password:
+                  type: string
+                  writeOnly: true
+                  description: 12 to 72 UTF-8 bytes.
+      responses:
+        '204':
+          description: Change saved.
+        '400':
+          description: Invalid request.
+        '415':
+          description: Expected application/json.
+        '422':
+          description: The code is invalid, expired, already used or its attempts are exhausted.
+        '429':
+          description: The request is temporarily rate-limited.
+        '503':
+          description: Service is temporarily unavailable.
+
+  /admin/me:
+    get:
+      operationId: getStaffRole
+      summary: Read the role for this verified staff session
+      security:
+      - clientCertificate: []
+        cookieSession: []
+      - clientCertificate: []
+        bearerSession: []
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - admin
+                properties:
+                  admin:
+                    type: boolean
+        '400':
+          description: Invalid request.
+        '401':
+          description: An active session is required.
+        '403':
+          description: This session, role or client certificate does not allow the operation.
+        '404':
+          description: Record not found.
+        '503':
+          description: Service is temporarily unavailable.
+
+  /admin/groups:
+    get:
+      operationId: listStaffGroups
+      summary: List groups visible to the signed-in staff member
+      security:
+      - clientCertificate: []
+        cookieSession: []
+      - clientCertificate: []
+        bearerSession: []
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  "$ref": "#/components/schemas/StaffGroup"
+        '400':
+          description: Invalid request.
+        '401':
+          description: An active session is required.
+        '403':
+          description: This session, role or client certificate does not allow the operation.
+        '404':
+          description: Record not found.
+        '503':
+          description: Service is temporarily unavailable.
+    put:
+      operationId: assignGroupReviewer
+      summary: Create a group or change its reviewer as administrator
+      security:
+      - clientCertificate: []
+        cookieSession: []
+      - clientCertificate: []
+        bearerSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - course
+              - name
+              - reviewer_email
+              properties:
+                id:
+                  type: integer
+                  minimum: 0
+                course:
+                  type: integer
+                  minimum: 1
+                  maximum: 6
+                name:
+                  type: string
+                  maxLength: 80
+                reviewer_email:
+                  type: string
+                  format: email
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/StaffGroup"
+        '400':
+          description: Invalid request.
+        '401':
+          description: An active session is required.
+        '403':
+          description: This session, role or client certificate does not allow the operation.
+        '404':
+          description: Record not found.
+        '409':
+          description: The request conflicts with the current state.
+        '503':
+          description: Service is temporarily unavailable.
+
+  /admin/groups/{id}/members:
+    get:
+      operationId: listGroupMembers
+      summary: List group members and their submission totals
+      security:
+      - clientCertificate: []
+        cookieSession: []
+      - clientCertificate: []
+        bearerSession: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  "$ref": "#/components/schemas/GroupMember"
+        '400':
+          description: Invalid request.
+        '401':
+          description: An active session is required.
+        '403':
+          description: This session, role or client certificate does not allow the operation.
+        '404':
+          description: Record not found.
+        '503':
+          description: Service is temporarily unavailable.
+    put:
+      operationId: updateGroupMembership
+      summary: Add, remove or transfer a verified student
+      security:
+      - clientCertificate: []
+        cookieSession: []
+      - clientCertificate: []
+        bearerSession: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - email
+              properties:
+                email:
+                  type: string
+                  format: email
+                remove:
+                  type: boolean
+      responses:
+        '204':
+          description: Change saved.
+        '400':
+          description: Invalid request.
+        '401':
+          description: An active session is required.
+        '403':
+          description: This session, role or client certificate does not allow the operation.
+        '404':
+          description: Record not found.
+        '409':
+          description: The request conflicts with the current state.
+        '503':
+          description: Service is temporarily unavailable.
+
+  /admin/audit:
+    get:
+      operationId: listStaffAudit
+      summary: Read up to 50 audit events for a managed group or for the administrator
+      security:
+      - clientCertificate: []
+        cookieSession: []
+      - clientCertificate: []
+        bearerSession: []
+      parameters:
+        - name: group
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: before
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  "$ref": "#/components/schemas/AuditEvent"
+                maxItems: 50
+        '400':
+          description: Invalid request.
+        '401':
+          description: An active session is required.
+        '403':
+          description: This session, role or client certificate does not allow the operation.
+        '404':
+          description: Record not found.
+        '503':
+          description: Service is temporarily unavailable.
+
+  /admin/certificates:
+    get:
+      operationId: listStaffCertificates
+      summary: List active staff certificate bindings as administrator
+      security:
+      - clientCertificate: []
+        cookieSession: []
+      - clientCertificate: []
+        bearerSession: []
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  "$ref": "#/components/schemas/StaffCertificate"
+        '400':
+          description: Invalid request.
+        '401':
+          description: An active session is required.
+        '403':
+          description: This session, role or client certificate does not allow the operation.
+        '404':
+          description: Record not found.
+        '503':
+          description: Service is temporarily unavailable.
+    put:
+      operationId: updateStaffCertificate
+      summary: Bind a public client certificate or revoke a binding by fingerprint
+      security:
+      - clientCertificate: []
+        cookieSession: []
+      - clientCertificate: []
+        bearerSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - email
+              properties:
+                email:
+                  type: string
+                  format: email
+                certificate:
+                  type: string
+                  contentEncoding: base64
+                fingerprint:
+                  type: string
+                revoke:
+                  type: boolean
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/StaffCertificate"
+        '204':
+          description: Change saved.
+        '400':
+          description: Invalid request.
+        '401':
+          description: An active session is required.
+        '403':
+          description: This session, role or client certificate does not allow the operation.
+        '404':
+          description: Record not found.
+        '409':
+          description: The request conflicts with the current state.
+        '503':
+          description: Service is temporarily unavailable.
+
+  /admin/submissions:
+    get:
+      operationId: listStaffSubmissions
+      summary: List up to 50 visible submissions filtered by group, status, topic, task or student
+      security:
+      - clientCertificate: []
+        cookieSession: []
+      - clientCertificate: []
+        bearerSession: []
+      parameters:
+        - name: before
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: group
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: category
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+            - accepted
+            - failed
+            - pending
+            - cancelled
+        - name: topic
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+        - name: task
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+        - name: student
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 254
+            description: Case-insensitive nick or email substring.
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  "$ref": "#/components/schemas/JournalEntry"
+                maxItems: 50
+        '400':
+          description: Invalid request.
+        '401':
+          description: An active session is required.
+        '403':
+          description: This session, role or client certificate does not allow the operation.
+        '404':
+          description: Record not found.
+        '503':
+          description: Service is temporarily unavailable.
+
+  /admin/submissions/{id}:
+    get:
+      operationId: getStaffSubmission
+      summary: Read a visible submission, its source and all recorded tests
+      security:
+      - clientCertificate: []
+        cookieSession: []
+      - clientCertificate: []
+        bearerSession: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/StaffSubmission"
+        '400':
+          description: Invalid request.
+        '401':
+          description: An active session is required.
+        '403':
+          description: This session, role or client certificate does not allow the operation.
+        '404':
+          description: Record not found.
+        '503':
+          description: Service is temporarily unavailable.
+
+  /admin/tasks/{slug}:
+    get:
+      operationId: getStaffTask
+      summary: Read the current task version with its configured tests
+      security:
+      - clientCertificate: []
+        cookieSession: []
+      - clientCertificate: []
+        bearerSession: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/StaffTask"
+        '400':
+          description: Invalid request.
+        '401':
+          description: An active session is required.
+        '403':
+          description: This session, role or client certificate does not allow the operation.
+        '404':
+          description: Record not found.
+        '503':
+          description: Service is temporarily unavailable.
+
+  /admin/tasks:
+    put:
+      operationId: publishTaskVersion
+      summary: Publish a new task version
+      security:
+      - clientCertificate: []
+        cookieSession: []
+      - clientCertificate: []
+        bearerSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/StaffTask"
+      responses:
+        '204':
+          description: Change saved.
+        '400':
+          description: Invalid request.
+        '401':
+          description: An active session is required.
+        '403':
+          description: This session, role or client certificate does not allow the operation.
+        '404':
+          description: Record not found.
+        '409':
+          description: The request conflicts with the current state.
+        '503':
+          description: Service is temporarily unavailable.
+
+  /admin/topics:
+    put:
+      operationId: saveTopic
+      summary: Create or update a catalog topic
+      security:
+      - clientCertificate: []
+        cookieSession: []
+      - clientCertificate: []
+        bearerSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - "$ref": "#/components/schemas/Topic"
+              - type: object
+                required: []
+                properties:
+                  create:
+                    type: boolean
+      responses:
+        '204':
+          description: Change saved.
+        '400':
+          description: Invalid request.
+        '401':
+          description: An active session is required.
+        '403':
+          description: This session, role or client certificate does not allow the operation.
+        '404':
+          description: Record not found.
+        '409':
+          description: The request conflicts with the current state.
+        '503':
+          description: Service is temporarily unavailable.
+
+  /admin/topics/{slug}:
+    delete:
+      operationId: archiveTopic
+      summary: Archive a topic and its tasks
+      security:
+      - clientCertificate: []
+        cookieSession: []
+      - clientCertificate: []
+        bearerSession: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+      responses:
+        '204':
+          description: Change saved.
+        '400':
+          description: Invalid request.
+        '401':
+          description: An active session is required.
+        '403':
+          description: This session, role or client certificate does not allow the operation.
+        '404':
+          description: Record not found.
+        '409':
+          description: The request conflicts with the current state.
+        '503':
+          description: Service is temporarily unavailable.
+
+components:
+  headers:
+    RetryAfter:
+      description: Seconds before retrying the request.
+      schema:
+        type: integer
+        minimum: 1
+  parameters:
+    BookmarkTaskSlug:
+      name: slug
+      in: path
+      required: true
+      schema:
+        type: string
+    SubmissionID:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  securitySchemes:
+    clientCertificate:
+      type: mutualTLS
+      description: Validated by the staff gateway and bound to the staff account.
+    cookieSession:
+      type: apiKey
+      in: cookie
+      name: __Host-judgerigid-session
+    bearerSession:
+      type: http
+      scheme: bearer
+  schemas:
+    AcademicGroup:
+      type: object
+      required:
+      - id
+      - course
+      - name
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        course:
+          type: integer
+          minimum: 1
+          maximum: 6
+        name:
+          type: string
+    Profile:
+      type: object
+      required:
+      - username
+      - bio
+      - avatar
+      - cover
+      - admin
+      - staff
+      - group
+      properties:
+        username:
+          type: string
+        bio:
+          type: string
+          maxLength: 300
+        avatar:
+          type: boolean
+        cover:
+          type: boolean
+        admin:
+          type: boolean
+        staff:
+          type: boolean
+        group:
+          anyOf:
+          - "$ref": "#/components/schemas/AcademicGroup"
+          - type: 'null'
+    PasswordResetReceipt:
+      type: object
+      required:
+      - id
+      - expires_at
+      properties:
+        id:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+    StaffGroup:
+      allOf:
+      - "$ref": "#/components/schemas/AcademicGroup"
+      - type: object
+        required:
+        - reviewer
+        properties:
+          reviewer:
+            type: string
+          reviewer_email:
+            type: string
+            format: email
+    GroupMember:
+      type: object
+      required:
+      - id
+      - email
+      - username
+      - submissions
+      - accepted
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        email:
+          type: string
+          format: email
+        username:
+          type: string
+        submissions:
+          type: integer
+          minimum: 0
+        accepted:
+          type: integer
+          minimum: 0
+    StaffCertificate:
+      type: object
+      required:
+      - email
+      - username
+      - fingerprint
+      properties:
+        email:
+          type: string
+          format: email
+        username:
+          type: string
+        fingerprint:
+          type: string
+          pattern: "^[a-f0-9]{64}$"
+    AuditEvent:
+      type: object
+      required:
+      - id
+      - actor
+      - action
+      - entity
+      - target
+      - created_at
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        actor:
+          type: string
+        action:
+          type: string
+        entity:
+          type: string
+        target:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    JournalEntry:
+      type: object
+      required:
+      - id
+      - username
+      - email
+      - group
+      - course
+      - task_title
+      - status
+      - verdict
+      - created_at
+      - finished_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        email:
+          type: string
+          format: email
+        group:
+          type: string
+        course:
+          type: integer
+          minimum: 0
+        task_title:
+          type: string
+        status:
+          type: string
+          enum:
+          - queued
+          - running
+          - finished
+          - cancelled
+          - failed
+        phase:
+          type: string
+          enum:
+          - waiting
+          - compiling
+          - testing
+        verdict:
+          type:
+          - string
+          - 'null'
+        created_at:
+          type: string
+          format: date-time
+        finished_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+    StaffSubmission:
+      allOf:
+      - "$ref": "#/components/schemas/SubmissionStatus"
+      - type: object
+        required:
+        - source
+        - tests
+        - passed_tests
+        - executed_tests
+        - configured_tests
+        - duration_ms
+        - peak_memory_bytes
+        properties:
+          source:
+            type: string
+          queue_reason:
+            type: string
+          compile_output:
+            type: string
+          tests:
+            type: array
+            items:
+              "$ref": "#/components/schemas/SubmissionTestResult"
+            description: All recorded test results, including tests hidden from students.
+          passed_tests:
+            type: integer
+            minimum: 0
+          executed_tests:
+            type: integer
+            minimum: 0
+          configured_tests:
+            type: integer
+            minimum: 0
+          duration_ms:
+            type:
+            - integer
+            - 'null'
+          peak_memory_bytes:
+            type:
+            - integer
+            - 'null'
+    StaffTask:
+      type: object
+      required:
+      - slug
+      - topic
+      - title
+      - statement
+      - version
+      - time_limit_ms
+      - memory_limit_bytes
+      - output_limit_bytes
+      - examples
+      - tests
+      properties:
+        slug:
+          type: string
+          pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+        topic:
+          type: string
+          pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+        title:
+          type: string
+        statement:
+          type: string
+        version:
+          type: integer
+          minimum: 0
+        time_limit_ms:
+          type: integer
+          minimum: 1
+        memory_limit_bytes:
+          type: integer
+          minimum: 1
+        output_limit_bytes:
+          type: integer
+          minimum: 1
+        examples:
+          type: array
+          items:
+            type: object
+            required:
+            - input
+            - expected_output
+            properties:
+              input:
+                type: string
+              expected_output:
+                type: string
+        tests:
+          type: array
+          items:
+            type: object
+            required:
+            - input
+            - expected_outputs
+            - comparison
+            properties:
+              input:
+                type: string
+              expected_outputs:
+                type: array
+                items:
+                  type: string
+              comparison:
+                type: string
+
+    PendingRegistration:
+      type: object
+      required: [id, email, email_sent, code_expires_at, resend_at, expires_at]
+      properties:
+        id:
+          type: string
+          description: Opaque registration identifier.
+        email:
+          type: string
+          format: email
+        email_sent:
+          type: boolean
+          description: The mail provider accepted the message.
+        code_expires_at:
+          type: string
+          format: date-time
+        resend_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+
+    Session:
+      type: object
+      required: [user_id, username, expires_at]
+      properties:
+        user_id:
+          type: integer
+          format: int64
+        username:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+    Bookmark:
+      type: object
+      required: [slug, title]
+      properties:
+        slug:
+          type: string
+        title:
+          type: string
+    SubmissionResult:
+      allOf:
+        - $ref: '#/components/schemas/SubmissionStatus'
+        - type: object
+          required: [tests, passed_tests, executed_tests, configured_tests, duration_ms, peak_memory_bytes]
+          properties:
+            queue_reason:
+              type: string
+              enum: [worker_unavailable, awaiting_publish, awaiting_dispatch, retry, awaiting_slot]
+            compile_output:
+              type: string
+              description: Bounded compiler diagnostics.
+            tests:
+              type: array
+              maxItems: 5
+              description: First five executed tests in test order. Older submissions may have fewer recorded results.
+              items:
+                $ref: '#/components/schemas/SubmissionTestResult'
+            passed_tests:
+              type: integer
+              minimum: 0
+            executed_tests:
+              type: integer
+              minimum: 0
+            configured_tests:
+              type: integer
+              minimum: 0
+              description: Number of tests configured for the submitted task version.
+            duration_ms:
+              type: [integer, 'null']
+              description: Sum of measured time across all executed tests.
+            peak_memory_bytes:
+              type: [integer, 'null']
+              description: Maximum measured memory across all executed tests.
+    SubmissionStatus:
+      type: object
+      required: [id, task_version_id, task_slug, task_title, status, verdict, created_at, finished_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        task_version_id:
+          type: integer
+          format: int64
+        task_slug:
+          type: string
+        task_title:
+          type: string
+        status:
+          type: string
+          enum: [queued, running, finished, cancelled, failed]
+        phase:
+          type: string
+          enum: [waiting, compiling, testing]
+          description: Current phase of a nonterminal submission.
+        verdict:
+          type: [string, 'null']
+          enum: [accepted, wrong_answer, compile_error, runtime_error, time_limit_exceeded, memory_limit_exceeded, output_limit_exceeded, null]
+        created_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: [string, 'null']
+          format: date-time
+    SubmissionTestResult:
+      type: object
+      required: [position, verdict, duration_ms, peak_memory_bytes]
+      properties:
+        position:
+          type: integer
+          minimum: 1
+        verdict:
+          type: string
+          enum: [accepted, wrong_answer, runtime_error, time_limit_exceeded, memory_limit_exceeded, output_limit_exceeded]
+        duration_ms:
+          type: [integer, 'null']
+        peak_memory_bytes:
+          type: [integer, 'null']
+          format: int64
+        public_input:
+          type: string
+          description: Failed test input when this test also matches a published example.
+        public_expected_output:
+          type: string
+          description: Published example output. Hidden test data is private.
+    Topic:
+      type: object
+      required: [slug, title, description]
+      properties:
+        slug:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+
+    TaskSummary:
+      type: object
+      required: [slug, title, judge_available]
+      properties:
+        judge_available:
+          type: boolean
+          description: Whether this published version has automated tests for program submissions.
+        slug:
+          type: string
+        title:
+          type: string
+
+    TaskDetails:
+      type: object
+      required:
+        - slug
+        - title
+        - statement
+        - version
+        - submission_kind
+        - function_signature
+        - time_limit_ms
+        - memory_limit_bytes
+        - output_limit_bytes
+        - examples
+        - judge_available
+      properties:
+        judge_available:
+          type: boolean
+          description: Whether this published version has automated tests for program submissions.
+        condition_image_src:
+          type: string
+          description: Optional asset path for the task illustration.
+        condition_image_alt:
+          type: string
+          description: Alternative text for the task illustration.
+        slug:
+          type: string
+        title:
+          type: string
+        statement:
+          type: string
+        version:
+          type: integer
+          minimum: 1
+        submission_kind:
+          type: string
+          enum: [program, function]
+        function_signature:
+          type: [string, "null"]
+          description: The required function signature, or null for a complete program.
+        time_limit_ms:
+          type: integer
+          minimum: 1
+        memory_limit_bytes:
+          type: integer
+          format: int64
+          minimum: 1
+        output_limit_bytes:
+          type: integer
+          format: int64
+          minimum: 1
+        examples:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskExample"
+    TaskExample:
+      type: object
+      required: [input, expected_output]
+      properties:
+        input:
+          type: string
+        expected_output:
+          type: string

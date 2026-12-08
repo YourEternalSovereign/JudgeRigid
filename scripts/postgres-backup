@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+umask 077
+
+case "${1:-}" in
+  backup)
+    [[ $# == 2 ]] || { echo "Usage: $0 backup ABSOLUTE_DUMP_PATH" >&2; exit 2; }
+    archive=$2
+    [[ $archive = /* ]] || { echo "Use an absolute dump path." >&2; exit 2; }
+    [[ ! -e $archive && ! -L $archive ]] || { echo "Backup path already exists." >&2; exit 2; }
+    tmp=$(mktemp "${archive}.tmp.XXXXXX")
+    trap 'rm -f "$tmp"' EXIT
+    docker compose exec -T postgres sh -ec 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > "$tmp"
+    ln "$tmp" "$archive"
+    printf 'Backup: %s\n' "$archive"
+    ;;
+  cycle)
+    [[ $# == 2 && $2 = /* && -d $2 ]] || { echo "Usage: $0 cycle ABSOLUTE_BACKUP_DIRECTORY" >&2; exit 2; }
+    run_id="$(date -u +%Y%m%d%H%M%S)_$$"
+    archive="$2/judgerigid-$run_id.dump"
+    "$PWD/scripts/postgres-backup" backup "$archive"
+    restore_started=$(date +%s)
+    "$PWD/scripts/postgres-backup" verify "$archive" "restore_check_$run_id"
+    printf 'PostgreSQL restore verification elapsed %s seconds\n' "$(( $(date +%s) - restore_started ))"
+    ;;
+  verify)
+    [[ $# == 3 ]] || { echo "Usage: $0 verify ABSOLUTE_DUMP_PATH RESTORE_CHECK_NAME" >&2; exit 2; }
+    [[ $2 = /* && -r $2 ]] || { echo "Use a readable absolute dump path." >&2; exit 2; }
+    [[ $3 =~ ^restore_check_[a-z0-9_]{1,40}$ ]] || { echo "Use a database name beginning with restore_check_." >&2; exit 2; }
+    docker compose exec -T postgres sh -ec '
+      export PGUSER="$POSTGRES_USER"
+      name=$1
+      # If createdb fails, this invocation owns no database to remove.
+      createdb -T template0 "$name"
+      trap '\''dropdb "$name"'\'' EXIT
+      pg_restore --single-transaction --dbname="$name"
+      psql -X -v ON_ERROR_STOP=1 --dbname="$name" -c "
+        select (select max(version_id) from goose_db_version where is_applied) as migration,
+               (select count(*) from users) as users,
+               (select count(*) from submissions) as submissions,
+               (select count(*) from task_versions) as task_versions,
+               (select count(*) from outbox_events) as events;"
+    ' sh "$3" < "$2"
+    ;;
+  *) echo "Usage: $0 {backup|verify|cycle} ABSOLUTE_DUMP_PATH [RESTORE_CHECK_NAME]" >&2; exit 2 ;;
+esac

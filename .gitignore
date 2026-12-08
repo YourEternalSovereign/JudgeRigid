@@ -1,0 +1,12 @@
+/.env
+/deploy/nginx/tls/
+/deploy/nginx/admin-client/
+/deploy/nginx/admin-trust/
+
+/frontend/playwright-report/
+/frontend/test-results/
+/backups/
+
+.DS_Store
+/ap.txt
+/deploy/observability/alertmanager.local.yml

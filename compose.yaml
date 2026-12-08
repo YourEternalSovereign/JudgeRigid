@@ -1,0 +1,287 @@
+name: Judge
+
+x-backend: &backend
+  image: ${JUDGE_BACKEND_IMAGE:-judgerigid-backend:local}
+  build: .
+  environment: &backend-env
+    HTTP_ADDR: "0.0.0.0:8080"
+    JUDGE_EXECUTION_PROFILE_ID: ${JUDGE_EXECUTION_PROFILE_ID:-}
+    JUDGE_EXECUTION_PROFILE_KEY: ${JUDGE_EXECUTION_PROFILE_KEY:-cpp23-nsjail-v1}
+    KAFKA_BROKERS: "kafka:9092"
+    KAFKA_SUBMISSIONS_TOPIC: &submissions-topic "judge.submissions"
+
+x-kafka-image: &kafka-image apache/kafka:4.2.2
+
+services:
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: judgerigid
+      POSTGRES_USER: judge_admin
+      POSTGRES_PASSWORD: ${JUDGE_DB_PASSWORD:? set JUDGE_DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${JUDGE_DB_PORT:-5433}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -q -h 127.0.0.1 -U \"$${POSTGRES_USER}\" -d\"$${POSTGRES_DB}\""]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+  migrate:
+    <<: *backend
+    command: ["/migrate"]
+    environment:
+      <<: *backend-env
+      DATABASE_URL: "postgresql://judge_admin@postgres:5432/judgerigid?sslmode=disable"
+      PGPASSWORD: ${JUDGE_DB_PASSWORD:? run ./scripts/setup-secrets}
+      JUDGE_CATALOG_SEED: /seed/alic-catalog.sql
+    volumes:
+      - type: bind
+        source: ./backend/seed/alic-catalog.sql
+        target: /seed/alic-catalog.sql
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  db-roles:
+    image: postgres:18
+    entrypoint: [psql, -X, -q, -f, /roles.sql]
+    environment:
+      PGHOST: postgres
+      PGDATABASE: judgerigid
+      PGUSER: judge_admin
+      PGPASSWORD: ${JUDGE_DB_PASSWORD:? run ./scripts/setup-secrets}
+      JUDGE_API_DB_PASSWORD: ${JUDGE_API_DB_PASSWORD:? run ./scripts/setup-secrets}
+      JUDGE_RELAY_DB_PASSWORD: ${JUDGE_RELAY_DB_PASSWORD:? run ./scripts/setup-secrets}
+      JUDGE_WORKER_DB_PASSWORD: ${JUDGE_WORKER_DB_PASSWORD:? run ./scripts/setup-secrets}
+      JUDGE_MAINTENANCE_DB_PASSWORD: ${JUDGE_MAINTENANCE_DB_PASSWORD:? run ./scripts/setup-secrets}
+    volumes:
+      - ./deploy/postgres-roles.sql:/roles.sql:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  retention:
+    profiles: [retention]
+    image: postgres:18
+    restart: unless-stopped
+    entrypoint: [/bin/sh, /cleanup]
+    command: [schedule]
+    environment:
+      PGHOST: postgres
+      PGDATABASE: judgerigid
+      PGUSER: judge_maintenance
+      PGPASSWORD: ${JUDGE_MAINTENANCE_DB_PASSWORD:? run ./scripts/setup-secrets}
+    volumes:
+      - ./deploy/postgres-retention:/cleanup:ro
+    depends_on:
+      db-roles:
+        condition: service_completed_successfully
+
+  api:
+    <<: *backend
+    restart: unless-stopped
+    environment:
+      <<: *backend-env
+      DATABASE_URL: "postgresql://judge_api@postgres:5432/judgerigid?sslmode=disable"
+      PGPASSWORD: ${JUDGE_API_DB_PASSWORD:? run ./scripts/setup-secrets}
+      REDIS_URL: redis://redis:6379/0
+      JUDGE_PUBLIC_HOST: ${JUDGE_PUBLIC_HOST:-}
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
+      BREVO_SENDER_EMAIL: ${BREVO_SENDER_EMAIL:-}
+      JUDGE_EMAIL_CODE_SECRET: ${JUDGE_EMAIL_CODE_SECRET:-}
+      JUDGE_TRUSTED_PROXY_ADDR: ${JUDGE_PROXY_ADDRESS:-172.31.189.14}
+      JUDGE_ADMIN_PROXY_ADDR: ${JUDGE_ADMIN_PROXY_ADDRESS:-172.31.189.13}
+    networks: [default, rate_limits, web_proxy]
+    depends_on:
+      db-roles:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${JUDGE_HTTP_PORT:-8080}:8080"
+
+  web:
+    profiles: [web]
+    image: ${JUDGE_WEB_IMAGE:-judge-web}
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_started
+    environment:
+      NGINX_ENVSUBST_FILTER: '^JUDGE_'
+      JUDGE_PUBLIC_HOST: ${JUDGE_PUBLIC_HOST:-localhost}
+      JUDGE_WEB_HTTPS_PORT: ${JUDGE_WEB_HTTPS_PORT:-8443}
+      JUDGE_ADMIN_HTTPS_PORT: ${JUDGE_ADMIN_HTTPS_PORT:-9443}
+      JUDGE_HSTS_HEADER: ${JUDGE_HSTS_HEADER:-}
+    ports:
+      - "${JUDGE_WEB_LISTEN_ADDRESS:-127.0.0.1}:${JUDGE_WEB_HTTP_PORT:-8081}:80"
+      - "${JUDGE_WEB_LISTEN_ADDRESS:-127.0.0.1}:${JUDGE_WEB_HTTPS_PORT:-8443}:443"
+    volumes:
+      - ./deploy/nginx/site.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - type: bind
+        source: ${JUDGE_TLS_DIR:-./deploy/nginx/tls}
+        target: /etc/nginx/tls
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      web_proxy:
+        ipv4_address: ${JUDGE_PROXY_ADDRESS:-172.31.189.14}
+
+  admin-web:
+    profiles: [admin]
+    image: ${JUDGE_WEB_IMAGE:-judge-web}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_started
+      web:
+        condition: service_started
+    environment:
+      NGINX_ENVSUBST_FILTER: '^JUDGE_'
+      JUDGE_PUBLIC_HOST: ${JUDGE_PUBLIC_HOST:-localhost}
+      JUDGE_WEB_HTTPS_PORT: ${JUDGE_WEB_HTTPS_PORT:-8443}
+    ports:
+      - "${JUDGE_ADMIN_LISTEN_ADDRESS:-127.0.0.1}:${JUDGE_ADMIN_HTTPS_PORT:-9443}:443"
+    volumes:
+      - ./deploy/nginx/admin.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - type: bind
+        source: ${JUDGE_TLS_DIR:-./deploy/nginx/tls}
+        target: /etc/nginx/tls
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${JUDGE_ADMIN_CA_DIR:-./deploy/nginx/admin-trust}
+        target: /etc/nginx/admin-trust
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      web_proxy:
+        ipv4_address: ${JUDGE_ADMIN_PROXY_ADDRESS:-172.31.189.13}
+
+  redis:
+    image: redis:8.8.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction", "--protected-mode", "no"]
+    networks: [rate_limits]
+    tmpfs:
+      - /data:rw,nosuid,nodev,size=1m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
+
+  kafka:
+    image: *kafka-image
+    restart: unless-stopped
+    environment:
+      CLUSTER_ID: ${JUDGE_KAFKA_CLUSTER_ID:-MkU3OEVBNTcwNTJENDM2Qk}
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: "broker,controller"
+      KAFKA_LISTENERS: "PLAINTEXT://:9092,CONTROLLER://:9093,WORKER://:29092"
+      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://kafka:9092,WORKER://127.0.0.1:${JUDGE_KAFKA_WORKER_PORT:-29092}"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,WORKER:PLAINTEXT"
+      KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@kafka:9093"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: "/var/lib/kafka/data"
+      KAFKA_HEAP_OPTS: "-Xms256M -Xmx512M"
+    ports:
+      - "127.0.0.1:${JUDGE_KAFKA_WORKER_PORT:-29092}:29092"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "localhost:9092", "--list"]
+      interval: 10s
+      timeout: 8s
+      retries: 6
+      start_period: 10s
+
+  kafka-init:
+    image: *kafka-image
+    entrypoint: ["/opt/kafka/bin/kafka-topics.sh"]
+    command: ["--bootstrap-server", "kafka:9092", "--create", "--if-not-exists", "--topic", *submissions-topic, "--partitions", "16", "--replication-factor", "1"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+  relay:
+    <<: *backend
+    command: ["/relay"]
+    restart: unless-stopped
+    environment:
+      <<: *backend-env
+      DATABASE_URL: "postgresql://judge_relay@postgres:5432/judgerigid?sslmode=disable"
+      PGPASSWORD: ${JUDGE_RELAY_DB_PASSWORD:? run ./scripts/setup-secrets}
+    depends_on:
+      db-roles:
+        condition: service_completed_successfully
+      kafka-init:
+        condition: service_completed_successfully
+
+  prometheus:
+    profiles: [observability]
+    image: prom/prometheus:v3.5.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${JUDGE_PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./deploy/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/observability/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_data:/prometheus
+    depends_on: [api, alertmanager]
+
+  alertmanager:
+    profiles: [observability]
+    image: prom/alertmanager:v0.28.1
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${JUDGE_ALERTMANAGER_PORT:-9093}:9093"
+    volumes:
+      - ${JUDGE_ALERTMANAGER_CONFIG:-./deploy/observability/alertmanager.yml}:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager_data:/alertmanager
+
+  grafana:
+    profiles: [observability]
+    image: grafana/grafana:12.1.1
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${JUDGE_GRAFANA_PORT:-3000}:3000"
+    volumes:
+      - ./deploy/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${JUDGE_GRAFANA_PASSWORD:-admin}
+    depends_on: [prometheus]
+
+volumes:
+  alertmanager_data:
+  prometheus_data:
+  grafana_data:
+  postgres_data:
+  kafka_data:
+
+networks:
+  rate_limits:
+    internal: true
+  web_proxy:
+    ipam:
+      config:
+        - subnet: ${JUDGE_PROXY_SUBNET:-172.31.189.0/28}

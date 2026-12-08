@@ -1,0 +1,11 @@
+route:
+  receiver: operations
+  group_by: [alertname, job]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 4h
+receivers:
+  - name: operations
+    webhook_configs:
+      - url: https://operations.example.invalid/alerts
+        send_resolved: true

@@ -1,0 +1,43 @@
+.venom-nav { position: relative; z-index: 2; width: max-content; max-width: 100%; }
+.venom-canvas {
+  position: absolute;
+  top: -29px; left: -106px;
+  width: calc(100% + 212px); height: calc(100% + 165px);
+  pointer-events: none;
+  visibility: hidden;
+}
+.venom-canvas[data-ready="true"] { visibility: visible; }
+.venom-button {
+  --venom-rim: #ffffffb3;
+  --venom-underline: #2929298c;
+  position: relative;
+  min-height: 44px;
+  padding: 0 16.5px;
+  border: 0;
+  border-radius: 12px;
+  background: linear-gradient(160deg, #ffffff59, #68686824 76%);
+  backdrop-filter: blur(6px);
+  box-shadow: inset 0 1px var(--venom-rim), inset 0 0 0 1px #80808048, 0 2px 6px #00000019;
+  color: #272727;
+  font-size: .88rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: box-shadow 180ms ease;
+}
+.venom-button:is(:hover, :focus-visible) { box-shadow: inset 0 1px var(--venom-rim), inset 0 0 0 1px #80808085, 0 2px 6px #00000019; }
+.venom-nav .venom-button[data-ink="true"] { background: transparent; backdrop-filter: none; box-shadow: none; transition: none; }
+.venom-button[aria-current] > span::after {
+  content: ''; position: absolute; left: 24%; right: 24%; bottom: 6px;
+  height: 1px; background: var(--venom-underline); border-radius: 1px;
+}
+@media (max-width: 630px) {
+  .venom-nav { justify-self: center; }
+  .venom-button { min-height: 40px; }
+  .venom-canvas { left: -46px; width: calc(100% + 92px); height: calc(100% + 110px); }
+}
+@media (forced-colors: active) {
+  .venom-canvas { display: none; }
+  .venom-button[aria-current] { outline: 1px solid Highlight; }
+}

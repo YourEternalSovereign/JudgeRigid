@@ -1,0 +1,35 @@
+#!/bin/sh
+set -eu
+
+prune() {
+  psql -X -qAt -v ON_ERROR_STOP=1 -c "select prune_submissions($1, 500)"
+}
+
+apply() {
+  removed=0
+  batches=0
+  while [ "$batches" -lt 10 ]; do
+    count=$(prune true) || return 1
+    removed=$((removed + count))
+    batches=$((batches + 1))
+    [ "$count" -eq 500 ] || break
+    sleep 1
+  done
+  printf '%s deleted submissions %s\n' "$(date -u +%FT%TZ)" "$removed"
+}
+
+case "${1:-preview}" in
+  preview)
+    count=$(prune false)
+    printf 'Eligible submissions in the first batch %s\n' "$count"
+    ;;
+  apply) apply ;;
+  schedule)
+    trap 'exit 0' INT TERM
+    while :; do
+      apply || printf 'Retention failed at %s\n' "$(date -u +%FT%TZ)" >&2
+      sleep 86400 &
+      wait $!
+    done ;;
+  *) echo 'Use preview, apply or schedule.' >&2; exit 2 ;;
+esac

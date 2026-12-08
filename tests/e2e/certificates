@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+dir=$1
+mkdir -p "$dir"
+openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 2 -subj /CN=JudgeRigid-E2E \
+  -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign \
+  -keyout "$dir/ca.key" -out "$dir/ca.pem" 2>/dev/null
+for name in server reviewer; do
+  openssl req -new -newkey rsa:2048 -nodes -subj "/CN=$name" \
+    -keyout "$dir/$name.key" -out "$dir/$name.csr" 2>/dev/null
+done
+printf 'extendedKeyUsage=serverAuth\nsubjectAltName=DNS:localhost,DNS:api.brevo.com\n' > "$dir/server.ext"
+printf 'extendedKeyUsage=clientAuth\n' > "$dir/reviewer.ext"
+for name in server reviewer; do
+  openssl x509 -req -in "$dir/$name.csr" -CA "$dir/ca.pem" -CAkey "$dir/ca.key" -CAcreateserial \
+    -days 2 -extfile "$dir/$name.ext" -out "$dir/$name.pem"
+done
+mkdir -p "$dir/client"
+mv "$dir/reviewer.key" "$dir/reviewer.pem" "$dir/client"
+mv "$dir/server.key" "$dir/privkey.pem"
+mv "$dir/server.pem" "$dir/fullchain.pem"
+cp "$dir/ca.pem" "$dir/client-ca.pem"
+rm -f "$dir/ca.key" "$dir/ca.srl" "$dir/"*.csr "$dir/"*.ext
+chmod 755 "$dir"
+chmod 644 "$dir/ca.pem" "$dir/client-ca.pem" "$dir/fullchain.pem"

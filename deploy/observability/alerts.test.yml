@@ -1,0 +1,63 @@
+rule_files: [alerts.yml]
+evaluation_interval: 10s
+tests:
+  - name: "API up, stopped worker, then recovery"
+    interval: 10s
+    input_series:
+      - series: 'up{job="judge",instance="api:8080"}'
+        values: '1x10'
+      - series: 'judgerigid_queue_length{job="judge",instance="api:8080"}'
+        values: '1x7 0x2'
+      - series: 'judgerigid_queue_oldest_seconds{job="judge",instance="api:8080"}'
+        values: '0+10x7 0x2'
+      - series: 'judgerigid_attempts_started_1m{job="judge",instance="api:8080"}'
+        values: '0x7 1x2'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: JudgeQueueStalled
+        exp_alerts: []
+      - eval_time: 1m10s
+        alertname: JudgeQueueStalled
+        exp_alerts:
+          - exp_labels: {severity: warning, job: judge, instance: "api:8080"}
+            exp_annotations:
+              summary: "JudgeRigid принимает запросы, очередь проверки стоит"
+              description: "В очереди есть посылка старше 30 секунд, за последнюю минуту не началось ни одной попытки."
+      - eval_time: 1m20s
+        alertname: JudgeQueueStalled
+        exp_alerts: []
+  - name: "Old backlog while attempts are starting"
+    interval: 10s
+    input_series:
+      - series: 'up{job="judge",instance="api:8080"}'
+        values: '1x10'
+      - series: 'judgerigid_queue_length{job="judge",instance="api:8080"}'
+        values: '2x10'
+      - series: 'judgerigid_queue_oldest_seconds{job="judge",instance="api:8080"}'
+        values: '90x10'
+      - series: 'judgerigid_attempts_started_1m{job="judge",instance="api:8080"}'
+        values: '2x10'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: JudgeQueueStalled
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: JudgeQueueTooOld
+        exp_alerts:
+          - exp_labels: {severity: warning, job: judge, instance: "api:8080"}
+            exp_annotations:
+              summary: "Посылка долго ждёт проверки"
+              description: "Старейшая посылка ждёт более 60 секунд, даже если остальные продолжают обрабатываться."
+  - name: "Metrics endpoint down"
+    interval: 10s
+    input_series:
+      - series: 'up{job="judge",instance="api:8080"}'
+        values: '0x6'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: JudgeMetricsUnavailable
+        exp_alerts:
+          - exp_labels: {severity: critical, job: judge, instance: "api:8080"}
+            exp_annotations:
+              summary: "Prometheus не получает метрики JudgeRigid"
+              description: "Проверьте доступность API и его соединение с PostgreSQL."

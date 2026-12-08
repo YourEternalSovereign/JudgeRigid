@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+mode=${1:-all}
+case "$mode" in all|load) ;; *) echo "Usage: $0 [all|load]" >&2; exit 2 ;; esac
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/judgerigid-check.XXXXXX")
+export COMPOSE_PROJECT_NAME="judgecheck$$"
+export COMPOSE_FILE=compose.yaml:tests/e2e/compose.yaml
+# An explicit empty env file keeps the project's .env out of the test environment.
+export COMPOSE_ENV_FILES="$tmp/empty.env"
+export COMPOSE_DISABLE_ENV_FILE=1
+touch "$COMPOSE_ENV_FILES"
+export COMPOSE_PROGRESS=plain
+export COMPOSE_PROFILES=web,admin,observability
+export JUDGE_ALERTMANAGER_CONFIG=./tests/e2e/alertmanager.yml
+export JUDGE_DB_PASSWORD=judge-check-test-only
+export JUDGE_API_DB_PASSWORD=judge-check-api-only
+export JUDGE_RELAY_DB_PASSWORD=judge-check-relay-only
+export JUDGE_WORKER_DB_PASSWORD=judge-check-worker-only
+export JUDGE_MAINTENANCE_DB_PASSWORD=judge-check-maintenance-only
+export JUDGE_BACKEND_IMAGE="$COMPOSE_PROJECT_NAME-backend"
+export JUDGE_WEB_IMAGE="$COMPOSE_PROJECT_NAME-web"
+export JUDGE_WORKER_IMAGE="$COMPOSE_PROJECT_NAME-worker"
+export JUDGE_PUBLIC_HOST=localhost
+export JUDGE_WEB_LISTEN_ADDRESS=127.0.0.1 JUDGE_ADMIN_LISTEN_ADDRESS=127.0.0.1
+export JUDGE_RESTORE_SUBMISSION_FILE="$tmp/replay-id"
+export JUDGE_E2E_CERTS="$tmp/certificates"
+export JUDGE_TLS_DIR="$JUDGE_E2E_CERTS" JUDGE_ADMIN_CA_DIR="$JUDGE_E2E_CERTS"
+base=${JUDGE_CHECK_PORT_BASE:-$((20000 + $$ % 4000 * 10))}
+export JUDGE_DB_PORT=$((base+1)) JUDGE_KAFKA_WORKER_PORT=$((base+2))
+export JUDGE_HTTP_PORT=$((base+3)) JUDGE_WEB_HTTP_PORT=$((base+4))
+export JUDGE_WEB_HTTPS_PORT=$((base+5)) JUDGE_ADMIN_HTTPS_PORT=$((base+6))
+export JUDGE_E2E_MAIL_PORT=$((base+7)) JUDGE_PROMETHEUS_PORT=$((base+8)) JUDGE_GRAFANA_PORT=$((base+9))
+export JUDGE_ALERTMANAGER_PORT=$base
+subnet="172.29.$((1 + $$ % 250))"
+export JUDGE_PROXY_SUBNET="$subnet.0/28" JUDGE_PROXY_ADDRESS="$subnet.14" JUDGE_ADMIN_PROXY_ADDRESS="$subnet.13"
+
+cleanup() {
+  status=$?
+  trap - EXIT
+  if (( status != 0 )); then docker compose logs --tail=70 >&2 || true; fi
+  docker compose down --volumes --remove-orphans >&2 || true
+  for image in "$JUDGE_WORKER_IMAGE" "$JUDGE_WORKER_IMAGE-test" "$JUDGE_WEB_IMAGE" "$JUDGE_BACKEND_IMAGE"; do
+    if docker image inspect "$image" >/dev/null 2>&1; then docker image rm "$image" >&2 || true; fi
+  done
+  rm -rf "$tmp"
+  exit "$status"
+}
+trap cleanup EXIT
+
+tests/e2e/certificates "$JUDGE_E2E_CERTS"
+export NODE_EXTRA_CA_CERTS="$JUDGE_E2E_CERTS/ca.pem"
+export JUDGE_E2E_ORIGIN="https://localhost:$JUDGE_WEB_HTTPS_PORT"
+export JUDGE_E2E_ADMIN="https://localhost:$JUDGE_ADMIN_HTTPS_PORT"
+
+if [[ $mode == all ]]; then
+  ruby api/check_contract.rb
+  npm --prefix frontend ci
+  npm --prefix frontend run lint
+  npm --prefix frontend run build
+  if [[ -z ${JUDGE_CHECK_CHROMIUM_CHANNEL:-} ]]; then
+    (cd frontend && npx playwright install --only-shell chromium)
+  fi
+  docker compose --profile checks build go-tests
+fi
+
+docker compose build api web worker
+docker compose up --no-build -d --wait --wait-timeout 180
+fingerprint=$(openssl x509 -in "$JUDGE_E2E_CERTS/client/reviewer.pem" -outform DER | openssl dgst -sha256 -r | cut -d ' ' -f 1)
+docker compose exec -T postgres psql -X -U judge_admin -d judgerigid -v "fingerprint=$fingerprint" < tests/e2e/seed.sql
+if [[ $mode == load ]]; then
+  node tests/e2e/operations.mjs load
+else
+  docker compose run --rm --no-deps go-tests
+  docker compose run --rm --no-deps -v "$PWD/deploy/observability:/rules:ro" \
+    --entrypoint /bin/promtool --workdir /rules prometheus test rules alerts.test.yml
+  (cd frontend && npx playwright test)
+  node tests/e2e/operations.mjs recovery
+  mkdir "$tmp/archives"
+  scripts/postgres-backup cycle "$tmp/archives"
+  archives=("$tmp/archives/"*.dump)
+  tests/e2e/restore-drill "${archives[0]}" "$JUDGE_RESTORE_SUBMISSION_FILE"
+fi

@@ -1,0 +1,66 @@
+:root {
+  color-scheme: light;
+  --font-ui: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-title: Georgia, 'Times New Roman', serif;
+  --font-code: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+  --elastic: cubic-bezier(.22, 1.24, .42, 1);
+  --ease-out: cubic-bezier(.2, .72, .25, 1);
+  --scene: #efeeed;
+  --text: #1c273b;
+  --heading: #232e47;
+  --muted: #58637a;
+  --border: #a8b2c79c;
+  --line: #7789a52c;
+  --panel: #fcfdff91;
+  --panel-solid: #f6f7fb;
+  --inset: #e9edf459;
+  --surface-hover: #dce4f284;
+  --selected: #d4e0f3c7;
+  --accent: #385ea1;
+  --accent-text: #284d91;
+  --ink-top: #283955;
+  --ink-bottom: #0e172b;
+  --green: #315c4c;
+  --green-fill: #639783;
+  --green-bg: #ecf4ef;
+  --green-highlight: #e0eee6;
+  --green-chip: #d9ebe1;
+  --green-icon: #37705a;
+  --green-line: #98bca849;
+  --red: #8d3835;
+  --red-bg: #efd9d6aa;
+  --gold: #785220;
+  --gold-bg: #efdfc2ac;
+  --shadow: 0 12px 32px -23px #34405e58, inset 0 0 0 1px #fff9;
+  --popup-shadow: 0 14px 36px #26365525;
+  --code: #24292f;
+  --editor-bg: #f8f9fa;
+  --editor-gutter: #f0f3f7;
+  --editor-gutter-text: #626d7e;
+  --editor-gutter-active: #e6edf6;
+  --editor-line-active: #eef2f8;
+  --editor-border: #d0d7de;
+  font: 15px/1.5 var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  color: var(--text);
+  background: var(--scene);
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { overflow-x: clip; }
+body { min-width: 320px; min-height: 100vh; margin: 0; }
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: .63; }
+a { color: inherit; text-decoration: none; }
+h1, h2, p { margin: 0; }
+pre, code, kbd { font-family: var(--font-code); }
+svg { display: block; flex: none; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+::selection { background: var(--selected); }
+.sr-only {
+  position: absolute;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden; clip-path: inset(50%);
+  white-space: nowrap; border: 0;
+}
